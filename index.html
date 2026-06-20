@@ -1,0 +1,2823 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>无限画布</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --canvas: #f5f5f5;
+        --toolbar: rgba(255, 255, 255, 0.76);
+        --panel: rgba(255, 255, 255, 0.86);
+        --panel-solid: #ffffff;
+        --text: #24262b;
+        --muted: #767d88;
+        --line: rgba(20, 24, 32, 0.1);
+        --hover: rgba(20, 24, 32, 0.06);
+        --shadow: 0 8px 28px rgba(21, 26, 38, 0.1);
+        --soft-shadow: 0 4px 18px rgba(21, 26, 38, 0.08);
+        --selection: #4A90D9;
+        --selection-glow: rgba(74, 144, 217, 0.28);
+        --danger: #d75b5b;
+        --grid: rgba(24, 28, 36, 0.1);
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      }
+
+      body.dark {
+        color-scheme: dark;
+        --canvas: #1e1e1e;
+        --toolbar: rgba(42, 42, 42, 0.76);
+        --panel: rgba(42, 42, 42, 0.86);
+        --panel-solid: #2b2b2b;
+        --text: #eeeeee;
+        --muted: #aaaeb6;
+        --line: rgba(255, 255, 255, 0.12);
+        --hover: rgba(255, 255, 255, 0.08);
+        --shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+        --soft-shadow: 0 5px 18px rgba(0, 0, 0, 0.22);
+        --grid: rgba(255, 255, 255, 0.09);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: var(--canvas);
+        color: var(--text);
+      }
+
+      button,
+      input {
+        font: inherit;
+      }
+
+      button {
+        color: inherit;
+      }
+
+      .app {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+      }
+
+      .viewport {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        background-color: var(--canvas);
+        background-image: radial-gradient(circle, var(--grid) 1px, transparent 1px);
+        background-size: 18px 18px;
+        cursor: grab;
+        user-select: none;
+        transition: background-color 0.2s ease;
+      }
+
+      .viewport.panning,
+      .viewport:active {
+        cursor: grabbing;
+      }
+
+      .world {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 1px;
+        height: 1px;
+        transform-origin: 0 0;
+        will-change: transform;
+      }
+
+      .toolbar {
+        position: absolute;
+        top: 16px;
+        left: 16px;
+        right: 16px;
+        height: 48px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+        z-index: 20;
+        pointer-events: none;
+        transition: color 0.2s ease;
+      }
+
+      .toolbar-left,
+      .toolbar-actions,
+      .toolbar-group {
+        display: flex;
+        align-items: center;
+      }
+
+      .toolbar-left {
+        min-width: 0;
+        height: 38px;
+        gap: 8px;
+        padding: 3px 12px 3px 4px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.08);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        backdrop-filter: blur(10px);
+        pointer-events: auto;
+      }
+
+      .toolbar-actions {
+        height: 38px;
+        gap: 0;
+        padding: 3px 4px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.08);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+        backdrop-filter: blur(10px);
+        pointer-events: auto;
+      }
+
+      .toolbar-group {
+        height: 32px;
+        display: grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 32px;
+        align-items: center;
+        gap: 2px;
+      }
+
+      .toolbar-separator {
+        width: 1px;
+        height: 18px;
+        margin: 0 2px;
+        background: var(--line);
+      }
+
+      .brand {
+        position: relative;
+      }
+
+      .logo-button,
+      .icon-button,
+      .zoom-button,
+      .delete-bubble {
+        display: inline-grid;
+        place-items: center;
+        border: 0;
+        background: transparent;
+        cursor: pointer;
+        transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+      }
+
+      .logo-button,
+      .icon-button {
+        width: 32px;
+        height: 32px;
+        flex: 0 0 32px;
+        border-radius: 10px;
+        color: var(--muted);
+      }
+
+      .logo-button:hover,
+      .icon-button:hover,
+      .zoom-button:hover,
+      .context-menu button:hover,
+      .tool-pill:hover {
+        background: var(--hover);
+      }
+
+      .icon-button:hover {
+        color: var(--text);
+        transform: translateY(-1px);
+      }
+
+      .icon-button:active {
+        transform: translateY(0);
+      }
+
+      .icon-button.active {
+        background: rgba(74, 144, 217, 0.16);
+        color: var(--selection);
+        box-shadow: inset 0 0 0 1px rgba(74, 144, 217, 0.18);
+      }
+
+      .toolbar-actions .icon {
+        width: 18px;
+        height: 18px;
+        stroke-width: 1.8;
+      }
+
+      .logo-mark {
+        font-size: 16px;
+        font-weight: 700;
+      }
+
+      .logo-menu,
+      .context-menu {
+        position: fixed;
+        display: grid;
+        gap: 4px;
+        min-width: 156px;
+        padding: 6px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel-solid);
+        box-shadow: var(--shadow);
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(-4px);
+        transition: opacity 0.15s ease, transform 0.15s ease;
+        z-index: 50;
+      }
+
+      .logo-menu {
+        top: 60px;
+        left: 16px;
+      }
+
+      .logo-menu.open,
+      .context-menu.show {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateY(0);
+      }
+
+      .logo-menu button,
+      .context-menu button {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        min-height: 36px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--text);
+        padding: 0 10px;
+        text-align: left;
+        cursor: pointer;
+        transition: background 0.2s ease, color 0.2s ease;
+      }
+
+      .danger {
+        color: var(--danger) !important;
+      }
+
+      .canvas-name {
+        min-width: 128px;
+        max-width: 360px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        padding: 7px 10px;
+        color: var(--text);
+        font-weight: 600;
+        line-height: 20px;
+        outline: none;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        transition: background 0.2s ease, border-color 0.2s ease;
+      }
+
+      .canvas-name:hover,
+      .canvas-name[contenteditable="true"] {
+        border-color: var(--line);
+        background: var(--hover);
+      }
+
+      .icon {
+        width: 20px;
+        height: 20px;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        fill: none;
+      }
+
+      .dock {
+        position: absolute;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 6px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--toolbar);
+        box-shadow: var(--soft-shadow);
+        backdrop-filter: blur(10px);
+        z-index: 18;
+        transition: background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+      }
+
+      .bottom-center-tools {
+        left: 50%;
+        bottom: 16px;
+        transform: translateX(-50%);
+        gap: 4px;
+        padding: 5px;
+      }
+
+      .tool-pill {
+        display: inline-grid;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        border: 0;
+        border-radius: 9px;
+        background: transparent;
+        color: var(--muted);
+        padding: 0;
+        cursor: pointer;
+        transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
+      }
+
+      .tool-pill:hover {
+        color: var(--text);
+        transform: translateY(-1px);
+      }
+
+      .tool-pill .icon {
+        width: 18px;
+        height: 18px;
+        stroke-width: 1.8;
+      }
+
+      .zoom-controls {
+        position: absolute;
+        right: 16px;
+        bottom: 16px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--toolbar);
+        box-shadow: var(--soft-shadow);
+        backdrop-filter: blur(10px);
+        z-index: 19;
+        transition: box-shadow 0.2s ease, transform 0.2s ease, background 0.2s ease;
+      }
+
+      .zoom-controls:hover {
+        box-shadow: var(--shadow);
+        transform: translateY(-1px);
+      }
+
+      .zoom-button {
+        width: 28px;
+        height: 28px;
+        border-radius: 6px;
+        color: var(--muted);
+      }
+
+      .zoom-percent {
+        min-width: 40px;
+        padding: 2px 0;
+        color: var(--muted);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        text-align: center;
+      }
+
+      .zoom-slider {
+        width: 108px;
+        height: 18px;
+        accent-color: var(--selection);
+        cursor: pointer;
+      }
+
+      .item {
+        position: absolute;
+        border: 2px solid transparent;
+        border-radius: 4px;
+        background: #ffffff;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+        cursor: grab;
+        overflow: visible;
+        touch-action: none;
+        animation: pop-in 0.2s ease;
+        transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+      }
+
+      .item:active {
+        cursor: grabbing;
+      }
+
+      .item.selected,
+      .item.is-selected {
+        border-color: var(--selection);
+        box-shadow: 0 0 0 4px var(--selection-glow), 0 8px 24px rgba(0, 0, 0, 0.16);
+      }
+
+      .item img {
+        display: block;
+        width: auto;
+        height: auto;
+        border-radius: 4px;
+        max-width: none;
+        max-height: none;
+        pointer-events: none;
+        -webkit-user-drag: none;
+      }
+
+      .selection-handle {
+        position: absolute;
+        width: 9px;
+        height: 9px;
+        border: 1px solid rgba(0, 0, 0, 0.12);
+        border-radius: 50%;
+        background: #ffffff;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease;
+      }
+
+      .item.selected .selection-handle,
+      .item.is-selected .selection-handle {
+        opacity: 1;
+      }
+
+      .selection-handle.nw {
+        left: -6px;
+        top: -6px;
+      }
+
+      .selection-handle.ne {
+        right: -6px;
+        top: -6px;
+      }
+
+      .selection-handle.sw {
+        left: -6px;
+        bottom: -6px;
+      }
+
+      .selection-handle.se {
+        right: -6px;
+        bottom: -6px;
+      }
+
+      .delete-bubble {
+        position: absolute;
+        display: none;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        background: var(--panel-solid);
+        color: var(--danger);
+        box-shadow: var(--shadow);
+        z-index: 30;
+      }
+
+      .delete-bubble.show {
+        display: grid;
+      }
+
+      .drop-mask {
+        position: absolute;
+        inset: 18px;
+        display: grid;
+        place-items: center;
+        border: 1px dashed var(--selection);
+        border-radius: 18px;
+        background: rgba(74, 144, 217, 0.06);
+        color: var(--muted);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease, transform 0.2s ease;
+        transform: scale(0.99);
+        z-index: 10;
+      }
+
+      .viewport.dragging-file .drop-mask {
+        opacity: 1;
+        transform: scale(1);
+      }
+
+      .empty,
+      .statusbar {
+        display: none;
+      }
+
+      .toast {
+        position: fixed;
+        top: 18px;
+        left: 50%;
+        min-width: 132px;
+        transform: translateX(-50%) translateY(-14px);
+        opacity: 0;
+        pointer-events: none;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--panel-solid);
+        color: var(--text);
+        box-shadow: var(--shadow);
+        padding: 10px 14px;
+        text-align: center;
+        transition: opacity 0.2s ease, transform 0.2s ease;
+        z-index: 80;
+      }
+
+      .toast.show {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+
+      .dialog-backdrop {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: rgba(0, 0, 0, 0.28);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s ease;
+        z-index: 70;
+      }
+
+      .dialog-backdrop.show {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      .home-screen {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: var(--canvas);
+        opacity: 0;
+        pointer-events: none;
+        transform: scale(1.01);
+        transition: opacity 0.2s ease, transform 0.2s ease;
+        z-index: 60;
+      }
+
+      .home-screen.show {
+        opacity: 1;
+        pointer-events: auto;
+        transform: scale(1);
+      }
+
+      .home-shell {
+        width: min(1180px, calc(100vw - 48px));
+        height: min(760px, calc(100vh - 48px));
+        display: grid;
+        grid-template-rows: auto auto 1fr;
+        gap: 28px;
+      }
+
+      .home-topbar,
+      .home-actions,
+      .home-logo {
+        display: flex;
+        align-items: center;
+      }
+
+      .home-topbar {
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .home-logo {
+        gap: 10px;
+        font-weight: 700;
+        letter-spacing: 0;
+      }
+
+      .home-logo-mark {
+        display: inline-grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        border-radius: 10px;
+        background: var(--panel-solid);
+        box-shadow: var(--soft-shadow);
+      }
+
+      .home-actions {
+        gap: 8px;
+      }
+
+      .home-action,
+      .home-icon-action {
+        height: 36px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel-solid);
+        color: var(--text);
+        cursor: pointer;
+        transition: background 0.2s ease, transform 0.2s ease;
+      }
+
+      .home-action {
+        padding: 0 14px;
+      }
+
+      .home-icon-action {
+        width: 36px;
+        display: inline-grid;
+        place-items: center;
+      }
+
+      .login-icon {
+        width: 18px;
+        height: 18px;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        fill: none;
+      }
+
+      .home-action:hover,
+      .home-icon-action:hover,
+      .project-menu button:hover,
+      .project-card:hover {
+        background: var(--hover);
+      }
+
+      .home-hero {
+        display: grid;
+        gap: 12px;
+      }
+
+      .home-hero h1 {
+        margin: 0;
+        font-size: 30px;
+        line-height: 1.2;
+      }
+
+      .project-search {
+        width: min(520px, 100%);
+        height: 42px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel-solid);
+        color: var(--text);
+        padding: 0 14px;
+        outline: none;
+      }
+
+      .project-section {
+        min-height: 0;
+        display: grid;
+        gap: 14px;
+      }
+
+      .project-section-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .project-section h2 {
+        margin: 0;
+        font-size: 16px;
+      }
+
+      .more-projects-button {
+        height: 32px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel-solid);
+        color: var(--text);
+        padding: 0 12px;
+        cursor: pointer;
+        transition: background 0.2s ease, transform 0.2s ease;
+      }
+
+      .more-projects-button:hover {
+        background: var(--hover);
+        transform: translateY(-1px);
+      }
+
+      .projects-grid {
+        min-height: 0;
+        overflow: auto;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+        align-content: start;
+        gap: 14px;
+        padding: 2px 2px 12px;
+      }
+
+      .project-card {
+        position: relative;
+        display: grid;
+        gap: 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel-solid);
+        padding: 10px;
+        cursor: pointer;
+        transition: background 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+      }
+
+      .project-card:hover {
+        transform: translateY(-1px);
+      }
+
+      .project-create-card {
+        min-height: 184px;
+        place-content: center;
+        text-align: center;
+        border-style: dashed;
+        color: var(--muted);
+      }
+
+      .project-create-card strong {
+        display: block;
+        margin-top: 10px;
+        color: var(--text);
+        font-size: 16px;
+      }
+
+      .project-create-icon {
+        display: inline-grid;
+        place-items: center;
+        width: 46px;
+        height: 46px;
+        margin: 0 auto;
+        border-radius: 12px;
+        background: rgba(74, 144, 217, 0.14);
+        color: var(--selection);
+        font-size: 28px;
+      }
+
+      .project-cover {
+        position: relative;
+        aspect-ratio: 4 / 3;
+        border-radius: 6px;
+        overflow: hidden;
+        background:
+          linear-gradient(135deg, rgba(74, 144, 217, 0.22), transparent),
+          repeating-linear-gradient(0deg, var(--hover), var(--hover) 1px, transparent 1px, transparent 18px),
+          repeating-linear-gradient(90deg, var(--hover), var(--hover) 1px, transparent 1px, transparent 18px);
+      }
+
+      .project-cover img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+
+      .project-card-menu-button {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        width: 30px;
+        height: 30px;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel-solid);
+        color: var(--text);
+        opacity: 0;
+        cursor: pointer;
+        transition: opacity 0.2s ease, background 0.2s ease;
+      }
+
+      .project-card:hover .project-card-menu-button,
+      .project-card-menu-button:focus-visible {
+        opacity: 1;
+      }
+
+      .project-name {
+        min-width: 0;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        padding: 2px 4px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        outline: none;
+      }
+
+      .project-name[contenteditable="true"] {
+        border-color: var(--line);
+        background: var(--hover);
+      }
+
+      .project-time {
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .project-empty {
+        border: 1px dashed var(--line);
+        border-radius: 8px;
+        padding: 28px;
+        color: var(--muted);
+        text-align: center;
+      }
+
+      .project-menu {
+        position: fixed;
+        z-index: 90;
+        display: grid;
+        gap: 4px;
+        min-width: 148px;
+        padding: 6px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel-solid);
+        box-shadow: var(--shadow);
+        opacity: 0;
+        pointer-events: none;
+        transform: translateY(-4px);
+        transition: opacity 0.15s ease, transform 0.15s ease;
+      }
+
+      .project-menu.show {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateY(0);
+      }
+
+      .project-menu button {
+        min-height: 34px;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--text);
+        padding: 0 10px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .all-projects-page {
+        display: none;
+        min-height: 0;
+        grid-template-rows: auto 1fr;
+        gap: 18px;
+      }
+
+      .all-projects-page.show {
+        display: grid;
+      }
+
+      .all-projects-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .all-projects-header h2 {
+        margin: 0;
+        font-size: 24px;
+      }
+
+      .all-projects-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .batch-select-checkbox {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        z-index: 2;
+        width: 22px;
+        height: 22px;
+        accent-color: var(--selection);
+      }
+
+      .project-card.batch-selected {
+        border-color: var(--selection);
+        box-shadow: 0 0 0 2px var(--selection-glow);
+      }
+
+      .folder-card {
+        cursor: pointer;
+      }
+
+      .folder-cover {
+        display: grid;
+        place-items: center;
+        color: var(--muted);
+        font-size: 34px;
+        font-weight: 700;
+        background: linear-gradient(135deg, rgba(74, 144, 217, 0.22), rgba(255, 255, 255, 0.04));
+      }
+
+      .home-card {
+        width: min(420px, calc(100vw - 48px));
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        background: var(--toolbar);
+        box-shadow: var(--shadow);
+        backdrop-filter: blur(10px);
+        padding: 22px;
+        text-align: center;
+      }
+
+      .home-card h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+      }
+
+      .home-card p {
+        margin: 0 0 18px;
+        color: var(--muted);
+        line-height: 1.7;
+      }
+
+      .home-card button {
+        height: 36px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel-solid);
+        color: var(--text);
+        padding: 0 14px;
+        cursor: pointer;
+        transition: background 0.2s ease, transform 0.2s ease;
+      }
+
+      .confirm-dialog {
+        width: min(360px, calc(100vw - 40px));
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--panel-solid);
+        box-shadow: var(--shadow);
+        padding: 18px;
+        transform: translateY(8px) scale(0.98);
+        transition: transform 0.2s ease;
+      }
+
+      .dialog-backdrop.show .confirm-dialog {
+        transform: translateY(0) scale(1);
+      }
+
+      .confirm-dialog h2 {
+        margin: 0 0 8px;
+        font-size: 16px;
+      }
+
+      .confirm-dialog p {
+        margin: 0;
+        color: var(--muted);
+        line-height: 1.6;
+      }
+
+      .dialog-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 18px;
+      }
+
+      .dialog-actions button {
+        min-width: 72px;
+        height: 34px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: transparent;
+        cursor: pointer;
+        transition: background 0.2s ease, color 0.2s ease;
+      }
+
+      .dialog-actions button:hover {
+        background: var(--hover);
+      }
+
+      .dialog-actions .primary {
+        border-color: transparent;
+        background: var(--text);
+        color: var(--canvas);
+      }
+
+      @keyframes pop-in {
+        from {
+          opacity: 0;
+          transform: scale(0.9);
+        }
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+
+      @media (max-width: 860px) {
+        .toolbar {
+          left: 10px;
+          right: 10px;
+          padding: 0 10px;
+        }
+
+        .toolbar-actions {
+          gap: 4px;
+        }
+
+        .canvas-name {
+          max-width: 180px;
+        }
+
+        .bottom-center-tools {
+          bottom: 68px;
+        }
+      }
+    </style>
+  </head>
+  <body class="dark">
+    <main class="app">
+      <section id="viewport" class="viewport" aria-label="无限画布区域">
+        <div id="world" class="world"></div>
+        <div id="empty" class="empty" aria-hidden="true"></div>
+        <div class="drop-mask">松开鼠标拖入图片</div>
+        <div id="statusText" class="statusbar">准备就绪：当前没有元素</div>
+      </section>
+
+      <header class="toolbar">
+        <div class="toolbar-left">
+          <div class="brand">
+            <button id="logoButton" class="logo-button" type="button" aria-label="项目菜单" aria-haspopup="true" aria-expanded="false">
+              <span class="logo-mark">绘</span>
+            </button>
+          </div>
+          <div id="canvasName" class="canvas-name" contenteditable="false" spellcheck="false" title="点击编辑画布名称">未命名画布</div>
+        </div>
+
+        <div class="toolbar-actions" aria-label="画布功能">
+          <div class="toolbar-group">
+            <button id="themeButton" class="icon-button" type="button" aria-label="切换为浅色模式" title="切换为浅色模式"></button>
+            <button id="saveButton" class="icon-button" type="button" aria-label="保存" title="保存 Ctrl+S"></button>
+            <button id="clearButton" class="icon-button" type="button" aria-label="清空画布" title="清空画布"></button>
+            <button id="deleteButton" class="icon-button" type="button" aria-label="撤回上一步" title="撤回上一步 Ctrl+Z"></button>
+            <button id="toolbarArrangeButton" class="icon-button" type="button" aria-label="整理画布" title="整理画布"></button>
+            <button id="toolbarSnapButton" class="icon-button" type="button" aria-label="网格吸附" title="网格吸附" aria-pressed="false"></button>
+          </div>
+        </div>
+      </header>
+
+      <nav id="logoMenu" class="logo-menu" role="menu">
+        <button id="homeButton" type="button" role="menuitem"><span>⌂</span>回到主页</button>
+        <button id="projectSaveButton" type="button" role="menuitem"><span>⌁</span>保存项目</button>
+        <button id="projectDeleteButton" class="danger" type="button" role="menuitem"><span>×</span>删除项目</button>
+      </nav>
+
+      <div class="dock bottom-center-tools" aria-label="预留功能">
+        <button id="addNodeButton" class="tool-pill" type="button" title="添加节点" aria-label="添加节点"></button>
+        <button id="assetLibraryButton" class="tool-pill" type="button" title="资产库" aria-label="资产库"></button>
+        <button id="historyButton" class="tool-pill" type="button" title="历史记录" aria-label="历史记录"></button>
+        <button id="caseGuideButton" class="tool-pill" type="button" title="案件指南" aria-label="案件指南"></button>
+      </div>
+
+      <div class="zoom-controls" aria-label="缩放控制">
+        <button id="zoomOutButton" class="zoom-button" type="button" aria-label="缩小" title="缩小"></button>
+        <input id="zoomRange" class="zoom-slider" type="range" min="5" max="800" step="1" value="100" aria-label="拖动调整画布比例">
+        <span id="zoomPercent" class="zoom-percent" aria-label="缩放百分比">100%</span>
+        <button id="zoomInButton" class="zoom-button" type="button" aria-label="放大" title="放大"></button>
+        <button id="zoomFitButton" class="zoom-button" type="button" aria-label="自适应画布" title="自适应画布"></button>
+      </div>
+
+      <button id="floatingDeleteButton" class="delete-bubble" type="button" aria-label="删除选中元素"></button>
+
+      <section id="homeScreen" class="home-screen" aria-hidden="true">
+        <div class="home-shell">
+          <header class="home-topbar">
+            <div class="home-logo" aria-label="logo">
+              <span class="home-logo-mark">绘</span>
+              <span>无限画布</span>
+            </div>
+            <div class="home-actions">
+              <button id="contactSupportButton" class="home-action" type="button">联系客服</button>
+              <button id="loginButton" class="home-icon-action" type="button" aria-label="登录账号" title="登录账号">
+                <svg class="login-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M20 21a8 8 0 0 0-16 0"/>
+                  <circle cx="12" cy="8" r="4"/>
+                </svg>
+              </button>
+            </div>
+          </header>
+          <section class="home-hero" aria-label="画布搜索">
+            <h1>个人最近项目</h1>
+            <input id="projectSearchInput" class="project-search" type="search" placeholder="搜索画布名称" aria-label="搜索画布名称">
+          </section>
+          <section class="project-section" aria-label="个人最近项目">
+            <div class="project-section-header">
+              <h2 id="projectSectionTitle">项目文件管理</h2>
+              <button id="moreProjectsButton" class="more-projects-button" type="button">更多项目</button>
+            </div>
+            <div id="projectsGrid" class="projects-grid"></div>
+          </section>
+          <section id="allProjectsPage" class="all-projects-page" aria-label="全部项目文件" aria-hidden="true">
+            <header class="all-projects-header">
+              <h2>全部项目文件</h2>
+              <div class="all-projects-actions">
+                <button id="createFolderButton" class="more-projects-button" type="button">新建文件夹</button>
+                <button id="backFolderButton" class="more-projects-button" type="button" hidden>返回上一栏</button>
+                <button id="batchEditButton" class="more-projects-button" type="button">批量编辑</button>
+                <button id="batchDeleteButton" class="more-projects-button danger" type="button" hidden>删除选中</button>
+                <button id="cancelBatchEditButton" class="more-projects-button" type="button" hidden>取消</button>
+                <button id="backToRecentProjectsButton" class="more-projects-button" type="button">返回最近项目</button>
+              </div>
+            </header>
+            <div id="allProjectsGrid" class="projects-grid"></div>
+          </section>
+                    <input id="coverUploadInput" type="file" accept="image/*" hidden>
+          <nav id="projectMenu" class="project-menu" aria-label="画布项目菜单">
+            <button id="projectMenuOpen" type="button">打开</button>
+            <button id="projectMenuRename" type="button">重命名</button>
+            <button id="projectMenuCover" type="button">修改封面</button>
+            <button id="projectMenuDuplicate" type="button">创建副本</button>
+            <button id="projectMenuMove" type="button">移动至文件夹</button>
+            <button id="projectMenuDelete" class="danger" type="button">删除</button>
+          </nav>
+          <button id="backToCanvasButton" type="button" hidden>返回当前画布</button>
+        </div>
+      </section>
+    </main>
+
+    <nav id="contextMenu" class="context-menu" aria-label="右键菜单">
+      <button id="menuDelete" type="button"><span>⌫</span>删除选中元素</button>
+      <button id="menuFit" type="button"><span>⤢</span>适应全部内容</button>
+    </nav>
+
+    <div id="dialogBackdrop" class="dialog-backdrop" aria-hidden="true">
+      <section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="dialogTitle">
+        <h2 id="dialogTitle">确认操作</h2>
+        <p id="dialogMessage">是否继续？</p>
+        <div class="dialog-actions">
+          <button id="dialogCancel" type="button">取消</button>
+          <button id="dialogConfirm" class="primary" type="button">确认</button>
+        </div>
+      </section>
+    </div>
+
+    <div id="toast" class="toast" role="status">已保存</div>
+
+    <script>
+      const STORAGE_KEY = '无限画布工作流';
+      const PROJECTS_STORAGE_KEY = '无限画布项目库_v1';
+      const PROJECT_FOLDERS_STORAGE_KEY = '无限画布文件夹_v1';
+      const GRID_SIZE = 24;
+      const MAX_HISTORY_STEPS = 15;
+      const MORE_PROJECTS_LIMIT = 15;
+      const UNTITLED_CANVAS_NAME = '未命名画布';
+      const viewport = document.getElementById('viewport');
+      const world = document.getElementById('world');
+      const empty = document.getElementById('empty');
+      const statusText = document.getElementById('statusText');
+      const zoomPercent = document.getElementById('zoomPercent');
+      const contextMenu = document.getElementById('contextMenu');
+      const canvasName = document.getElementById('canvasName');
+      const logoButton = document.getElementById('logoButton');
+      const logoMenu = document.getElementById('logoMenu');
+      const homeButton = document.getElementById('homeButton');
+      const projectSaveButton = document.getElementById('projectSaveButton');
+      const projectDeleteButton = document.getElementById('projectDeleteButton');
+      const themeButton = document.getElementById('themeButton');
+      const saveButton = document.getElementById('saveButton');
+      const clearButton = document.getElementById('clearButton');
+      const deleteButton = document.getElementById('deleteButton');
+      const toolbarArrangeButton = document.getElementById('toolbarArrangeButton');
+      const toolbarSnapButton = document.getElementById('toolbarSnapButton');
+      const addNodeButton = document.getElementById('addNodeButton');
+      const assetLibraryButton = document.getElementById('assetLibraryButton');
+      const historyButton = document.getElementById('historyButton');
+      const caseGuideButton = document.getElementById('caseGuideButton');
+      const zoomRange = document.getElementById('zoomRange');
+      const zoomInButton = document.getElementById('zoomInButton');
+      const zoomOutButton = document.getElementById('zoomOutButton');
+      const zoomFitButton = document.getElementById('zoomFitButton');
+      const floatingDeleteButton = document.getElementById('floatingDeleteButton');
+      const homeScreen = document.getElementById('homeScreen');
+      const backToCanvasButton = document.getElementById('backToCanvasButton');
+      const contactSupportButton = document.getElementById('contactSupportButton');
+      const loginButton = document.getElementById('loginButton');
+      const projectSearchInput = document.getElementById('projectSearchInput');
+      const projectSectionTitle = document.getElementById('projectSectionTitle');
+      const moreProjectsButton = document.getElementById('moreProjectsButton');
+      const projectsGrid = document.getElementById('projectsGrid');
+      const allProjectsPage = document.getElementById('allProjectsPage');
+      const allProjectsGrid = document.getElementById('allProjectsGrid');
+      const backFolderButton = document.getElementById('backFolderButton');
+      const createFolderButton = document.getElementById('createFolderButton');
+      const batchEditButton = document.getElementById('batchEditButton');
+      const batchDeleteButton = document.getElementById('batchDeleteButton');
+      const cancelBatchEditButton = document.getElementById('cancelBatchEditButton');
+      const backToRecentProjectsButton = document.getElementById('backToRecentProjectsButton');
+      const coverUploadInput = document.getElementById('coverUploadInput');
+      const projectMenu = document.getElementById('projectMenu');
+      const projectMenuOpen = document.getElementById('projectMenuOpen');
+      const projectMenuRename = document.getElementById('projectMenuRename');
+      const projectMenuCover = document.getElementById('projectMenuCover');
+      const projectMenuDuplicate = document.getElementById('projectMenuDuplicate');
+      const projectMenuMove = document.getElementById('projectMenuMove');
+      const projectMenuDelete = document.getElementById('projectMenuDelete');
+      const menuDelete = document.getElementById('menuDelete');
+      const menuFit = document.getElementById('menuFit');
+      const toast = document.getElementById('toast');
+      const dialogBackdrop = document.getElementById('dialogBackdrop');
+      const dialogTitle = document.getElementById('dialogTitle');
+      const dialogMessage = document.getElementById('dialogMessage');
+      const dialogCancel = document.getElementById('dialogCancel');
+      const dialogConfirm = document.getElementById('dialogConfirm');
+
+      const icons = {
+        moon: '<svg class="icon" viewBox="0 0 24 24"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 7 7 0 1 0 20 15.5Z"/></svg>',
+        sun: '<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
+        save: '<svg class="icon" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2Z"/><path d="M7 3v7h9M8 21v-6h8v6"/></svg>',
+        trash: '<svg class="icon" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 15h10l1-15M10 11v6M14 11v6"/></svg>',
+        undo: '<svg class="icon" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5"/><path d="M5 12h9a6 6 0 0 1 0 12h-2"/></svg>',
+        arrange: '<svg class="icon" viewBox="0 0 24 24"><path d="M4 5h7v6H4zM13 5h7v4h-7zM13 11h7v8h-7zM4 13h7v6H4z"/></svg>',
+        magnet: '<svg class="icon" viewBox="0 0 24 24"><path d="M7 4v7a5 5 0 0 0 10 0V4"/><path d="M7 4h4M13 4h4M7 10h4M13 10h4"/></svg>',
+        fit: '<svg class="icon" viewBox="0 0 24 24"><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M21 16v5h-5"/></svg>',
+        delete: '<svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+        plus: '<svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+        minus: '<svg class="icon" viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
+        assets: '<svg class="icon" viewBox="0 0 24 24"><path d="M4 7h6l2 2h8v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2Z"/><path d="M4 7V6a2 2 0 0 1 2-2h4l2 3"/></svg>',
+        history: '<svg class="icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5M12 7v6l4 2"/></svg>',
+        guide: '<svg class="icon" viewBox="0 0 24 24"><path d="M5 4h10a4 4 0 0 1 4 4v12H8a3 3 0 0 0-3-3Z"/><path d="M5 4v16M9 8h6M9 12h5"/></svg>',
+      };
+
+      const state = {
+        x: 0,
+        y: 0,
+        scale: 1,
+        isPanning: false,
+        isDraggingItem: false,
+        panStartX: 0,
+        panStartY: 0,
+        startX: 0,
+        startY: 0,
+        itemStartX: 0,
+        itemStartY: 0,
+        itemPointerStart: { x: 0, y: 0 },
+        selectedElement: null,
+        draggedElement: null,
+        dragDepth: 0,
+        lastMiddleClickTime: 0,
+        name: '未命名画布',
+        theme: 'dark',
+        snapToGrid: false,
+        history: [],
+        isRestoringHistory: false,
+        currentProjectId: null,
+        activeProjectMenuId: null,
+        pendingCoverProjectId: null,
+        isBatchEditingProjects: false,
+        selectedProjectIds: new Set(),
+        activeFolderId: null,
+      };
+
+      function normalizeCanvasName(name) {
+        return String(name || '').trim() || UNTITLED_CANVAS_NAME;
+      }
+
+      function createProjectId() {
+        return `canvas-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      }
+
+      function createFolderId() {
+        return `folder-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      }
+
+      function createEmptySnapshot(name = UNTITLED_CANVAS_NAME) {
+        return {
+          name: normalizeCanvasName(name),
+          theme: state.theme || 'dark',
+          viewport: { x: 0, y: 0, scale: 1 },
+          snapToGrid: false,
+          elements: [],
+        };
+      }
+
+      const projectRepository = {
+        readFolders() {
+          try {
+            const saved = localStorage.getItem(PROJECT_FOLDERS_STORAGE_KEY);
+            const folders = saved ? JSON.parse(saved) : [];
+            return Array.isArray(folders) ? folders : [];
+          } catch {
+            return [];
+          }
+        },
+        writeFolders(folders) {
+          localStorage.setItem(PROJECT_FOLDERS_STORAGE_KEY, JSON.stringify(folders));
+        },
+        listFolders() {
+          return this.readFolders().sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
+        },
+        getFolder(id) {
+          return this.readFolders().find((folder) => folder.id === id) || null;
+        },
+        createFolder(name) {
+          const now = new Date().toISOString();
+          const folder = {
+            id: createFolderId(),
+            name: normalizeCanvasName(name || '新建文件夹'),
+            createdAt: now,
+            updatedAt: now,
+          };
+          const folders = this.readFolders();
+          folders.push(folder);
+          this.writeFolders(folders);
+          return folder;
+        },
+        moveProjectToFolder(projectId, folderId) {
+          const projects = this.readProjects();
+          const index = projects.findIndex((project) => project.id === projectId);
+          if (index === -1) return null;
+          const nextFolderId = folderId && this.getFolder(folderId) ? folderId : '';
+          projects[index] = {
+            ...projects[index],
+            folderId: nextFolderId,
+            updatedAt: new Date().toISOString(),
+          };
+          this.writeProjects(projects);
+          return projects[index];
+        },
+        readProjects() {
+          try {
+            const saved = localStorage.getItem(PROJECTS_STORAGE_KEY);
+            const projects = saved ? JSON.parse(saved) : [];
+            return Array.isArray(projects) ? projects : [];
+          } catch {
+            return [];
+          }
+        },
+        writeProjects(projects) {
+          localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(projects));
+        },
+        listProjects() {
+          return this.readProjects().sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
+        },
+        getProject(id) {
+          return this.readProjects().find((project) => project.id === id) || null;
+        },
+        createProject(name) {
+          const now = new Date().toISOString();
+          const projectName = normalizeCanvasName(name);
+          const project = {
+            id: createProjectId(),
+            name: projectName,
+            cover: '',
+            folderId: '',
+            createdAt: now,
+            updatedAt: now,
+            snapshot: createEmptySnapshot(projectName),
+          };
+          const projects = this.readProjects();
+          projects.push(project);
+          this.writeProjects(projects);
+          return project;
+        },
+        saveProject(id, snapshot) {
+          const projects = this.readProjects();
+          const index = projects.findIndex((project) => project.id === id);
+          const now = new Date().toISOString();
+          const projectName = normalizeCanvasName(snapshot.name);
+          if (index === -1) {
+            const project = {
+              id: id || createProjectId(),
+              name: projectName,
+              cover: '',
+              folderId: '',
+              createdAt: now,
+              updatedAt: now,
+              snapshot: { ...snapshot, name: projectName },
+            };
+            projects.push(project);
+            this.writeProjects(projects);
+            return project;
+          }
+          projects[index] = {
+            ...projects[index],
+            name: projectName,
+            updatedAt: now,
+            snapshot: { ...snapshot, name: projectName },
+          };
+          this.writeProjects(projects);
+          return projects[index];
+        },
+        renameProject(id, name) {
+          const projects = this.readProjects();
+          const index = projects.findIndex((project) => project.id === id);
+          if (index === -1) return null;
+          const projectName = normalizeCanvasName(name);
+          projects[index] = {
+            ...projects[index],
+            name: projectName,
+            updatedAt: new Date().toISOString(),
+            snapshot: {
+              ...(projects[index].snapshot || createEmptySnapshot(projectName)),
+              name: projectName,
+            },
+          };
+          this.writeProjects(projects);
+          return projects[index];
+        },
+        duplicateProject(id) {
+          const project = this.getProject(id);
+          if (!project) return null;
+          const now = new Date().toISOString();
+          const copyName = `${normalizeCanvasName(project.name)} 副本`;
+          const copy = {
+            ...project,
+            id: createProjectId(),
+            name: copyName,
+            createdAt: now,
+            updatedAt: now,
+            snapshot: {
+              ...(project.snapshot || createEmptySnapshot(copyName)),
+              name: copyName,
+            },
+          };
+          const projects = this.readProjects();
+          projects.push(copy);
+          this.writeProjects(projects);
+          return copy;
+        },
+        updateCover(id, dataUrl) {
+          const projects = this.readProjects();
+          const index = projects.findIndex((project) => project.id === id);
+          if (index === -1) return null;
+          projects[index] = {
+            ...projects[index],
+            cover: dataUrl,
+            updatedAt: new Date().toISOString(),
+          };
+          this.writeProjects(projects);
+          return projects[index];
+        },
+        deleteProject(id) {
+          const projects = this.readProjects();
+          this.writeProjects(projects.filter((project) => project.id !== id));
+        },
+        migrateLegacyWorkflow() {
+          if (this.readProjects().length) return;
+          const saved = localStorage.getItem(STORAGE_KEY);
+          if (!saved) return;
+          try {
+            const data = JSON.parse(saved);
+            const name = normalizeCanvasName(data.name);
+            const now = data.savedAt || new Date().toISOString();
+            const project = {
+              id: createProjectId(),
+              name,
+              cover: '',
+              createdAt: now,
+              updatedAt: now,
+              snapshot: {
+                name,
+                theme: data.theme === 'light' ? 'light' : 'dark',
+                viewport: data.viewport || { x: 0, y: 0, scale: 1 },
+                snapToGrid: Boolean(data.snapToGrid),
+                elements: data.elements || [],
+              },
+            };
+            this.writeProjects([project]);
+          } catch {
+            localStorage.removeItem(STORAGE_KEY);
+          }
+        },
+      };
+
+      function setIconButtons() {
+        saveButton.innerHTML = icons.save;
+        clearButton.innerHTML = icons.trash;
+        deleteButton.innerHTML = icons.undo;
+        toolbarArrangeButton.innerHTML = icons.arrange;
+        toolbarSnapButton.innerHTML = icons.magnet;
+        zoomInButton.innerHTML = icons.plus;
+        zoomOutButton.innerHTML = icons.minus;
+        zoomFitButton.innerHTML = icons.fit;
+        floatingDeleteButton.innerHTML = icons.trash;
+        addNodeButton.innerHTML = icons.plus;
+        assetLibraryButton.innerHTML = icons.assets;
+        historyButton.innerHTML = icons.history;
+        caseGuideButton.innerHTML = icons.guide;
+      }
+
+      function updateTransform() {
+        world.style.transform = `translate(${state.x}px, ${state.y}px) scale(${state.scale})`;
+        zoomPercent.textContent = `${Math.round(state.scale * 100)}%`;
+        zoomRange.value = String(Math.round(state.scale * 100));
+        updateFloatingDelete();
+      }
+
+      function screenToCanvas(clientX, clientY) {
+        const rect = viewport.getBoundingClientRect();
+        return {
+          x: (clientX - rect.left - state.x) / state.scale,
+          y: (clientY - rect.top - state.y) / state.scale,
+        };
+      }
+
+      function zoomAtScreenPoint(clientX, clientY, nextScale) {
+        const rect = viewport.getBoundingClientRect();
+        const mouseX = clientX - rect.left;
+        const mouseY = clientY - rect.top;
+        const beforeX = (mouseX - state.x) / state.scale;
+        const beforeY = (mouseY - state.y) / state.scale;
+        state.scale = Math.max(0.05, Math.min(8, Number(nextScale.toFixed(3))));
+        state.x = mouseX - beforeX * state.scale;
+        state.y = mouseY - beforeY * state.scale;
+        updateTransform();
+      }
+
+      function zoomAroundViewportCenter(delta) {
+        const rect = viewport.getBoundingClientRect();
+        zoomAtScreenPoint(rect.left + rect.width / 2, rect.top + rect.height / 2, state.scale + delta);
+      }
+
+      function setZoomFromSlider(value) {
+        const nextScale = Math.max(0.05, Math.min(8, Number(value) / 100));
+        const rect = viewport.getBoundingClientRect();
+        zoomAtScreenPoint(rect.left + rect.width / 2, rect.top + rect.height / 2, nextScale);
+      }
+
+      function centerZoomIn() {
+        zoomAroundViewportCenter(0.1);
+      }
+
+      function centerZoomOut() {
+        zoomAroundViewportCenter(-0.1);
+      }
+
+      function updateFloatingDelete() {
+        if (!state.selectedElement) {
+          floatingDeleteButton.classList.remove('show');
+          return;
+        }
+        const elementRect = state.selectedElement.getBoundingClientRect();
+        floatingDeleteButton.style.left = `${elementRect.right - 12}px`;
+        floatingDeleteButton.style.top = `${elementRect.top - 14}px`;
+        floatingDeleteButton.classList.add('show');
+      }
+
+      function setSelected(element) {
+        if (state.selectedElement) {
+          state.selectedElement.classList.remove('selected', 'is-selected');
+        }
+        state.selectedElement = element;
+        if (element) {
+          element.classList.add('selected', 'is-selected');
+          statusText.textContent = `已选中：${element.dataset.name || '图片元素'}`;
+        } else {
+          statusText.textContent = world.children.length ? `画布中有 ${world.children.length} 个元素` : '准备就绪：当前没有元素';
+        }
+        updateFloatingDelete();
+      }
+
+      function deleteSelected() {
+        if (!state.selectedElement) return;
+        pushHistory();
+        state.selectedElement.remove();
+        state.selectedElement = null;
+        updateEmptyState();
+        setSelected(null);
+        showToast('已删除');
+      }
+
+      function updateEmptyState() {
+        empty.style.display = 'none';
+      }
+
+      function showToast(text) {
+        toast.textContent = text;
+        toast.classList.add('show');
+        window.clearTimeout(showToast.timer);
+        showToast.timer = window.setTimeout(() => toast.classList.remove('show'), 2000);
+      }
+
+      function showConfirm({ title = '确认操作', message, confirmText = '确认', cancelText = '取消' }) {
+        return new Promise((resolve) => {
+          dialogTitle.textContent = title;
+          dialogMessage.textContent = message;
+          dialogConfirm.textContent = confirmText;
+          dialogCancel.textContent = cancelText;
+          dialogBackdrop.classList.add('show');
+          dialogBackdrop.setAttribute('aria-hidden', 'false');
+
+          const finish = (value) => {
+            dialogBackdrop.classList.remove('show');
+            dialogBackdrop.setAttribute('aria-hidden', 'true');
+            dialogConfirm.removeEventListener('click', onConfirm);
+            dialogCancel.removeEventListener('click', onCancel);
+            dialogBackdrop.removeEventListener('pointerdown', onBackdrop);
+            resolve(value);
+          };
+          const onConfirm = () => finish(true);
+          const onCancel = () => finish(false);
+          const onBackdrop = (event) => {
+            if (event.target === dialogBackdrop) finish(false);
+          };
+
+          dialogConfirm.addEventListener('click', onConfirm);
+          dialogCancel.addEventListener('click', onCancel);
+          dialogBackdrop.addEventListener('pointerdown', onBackdrop);
+        });
+      }
+
+      function showPrompt({ title = '输入内容', message, defaultValue = '', confirmText = '确认', cancelText = '取消' }) {
+        return new Promise((resolve) => {
+          dialogTitle.textContent = title;
+          dialogMessage.innerHTML = '';
+          const label = document.createElement('label');
+          label.style.display = 'grid';
+          label.style.gap = '8px';
+          label.textContent = message;
+          const input = document.createElement('input');
+          input.type = 'text';
+          input.value = defaultValue;
+          input.style.width = '100%';
+          input.style.height = '36px';
+          input.style.border = '1px solid var(--line)';
+          input.style.borderRadius = '8px';
+          input.style.background = 'var(--canvas)';
+          input.style.color = 'var(--text)';
+          input.style.padding = '0 10px';
+          label.appendChild(input);
+          dialogMessage.appendChild(label);
+          dialogConfirm.textContent = confirmText;
+          dialogCancel.textContent = cancelText;
+          dialogBackdrop.classList.add('show');
+          dialogBackdrop.setAttribute('aria-hidden', 'false');
+          window.setTimeout(() => {
+            input.focus();
+            input.select();
+          }, 0);
+
+          const finish = (value) => {
+            dialogBackdrop.classList.remove('show');
+            dialogBackdrop.setAttribute('aria-hidden', 'true');
+            dialogConfirm.removeEventListener('click', onConfirm);
+            dialogCancel.removeEventListener('click', onCancel);
+            dialogBackdrop.removeEventListener('pointerdown', onBackdrop);
+            input.removeEventListener('keydown', onKeydown);
+            dialogMessage.textContent = '';
+            resolve(value);
+          };
+          const onConfirm = () => finish(input.value);
+          const onCancel = () => finish(null);
+          const onBackdrop = (event) => {
+            if (event.target === dialogBackdrop) finish(null);
+          };
+          const onKeydown = (event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              finish(input.value);
+            }
+            if (event.key === 'Escape') finish(null);
+          };
+
+          dialogConfirm.addEventListener('click', onConfirm);
+          dialogCancel.addEventListener('click', onCancel);
+          dialogBackdrop.addEventListener('pointerdown', onBackdrop);
+          input.addEventListener('keydown', onKeydown);
+        });
+      }
+
+      function formatProjectTime(value) {
+        if (!value) return '尚未保存';
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return '尚未保存';
+        return `最近保存 ${date.toLocaleString('zh-CN', { hour12: false })}`;
+      }
+
+      function hideProjectMenu() {
+        projectMenu.classList.remove('show');
+        state.activeProjectMenuId = null;
+      }
+
+      function showProjectMenu(projectId, anchor) {
+        state.activeProjectMenuId = projectId;
+        const rect = anchor.getBoundingClientRect();
+        projectMenu.style.left = `${Math.min(rect.left, window.innerWidth - 160)}px`;
+        projectMenu.style.top = `${rect.bottom + 6}px`;
+        projectMenu.classList.add('show');
+      }
+
+      function createProjectCardElement(project, { batchMode = false } = {}) {
+        const card = document.createElement('article');
+        card.className = 'project-card';
+        card.tabIndex = 0;
+        card.dataset.projectId = project.id;
+
+        const cover = document.createElement('div');
+        cover.className = 'project-cover';
+        if (project.cover) {
+          const image = document.createElement('img');
+          image.src = project.cover;
+          image.alt = normalizeCanvasName(project.name);
+          cover.appendChild(image);
+        }
+
+        if (batchMode) {
+          const checkbox = document.createElement('input');
+          checkbox.className = 'batch-select-checkbox';
+          checkbox.type = 'checkbox';
+          checkbox.checked = state.selectedProjectIds.has(project.id);
+          checkbox.setAttribute('aria-label', `选择${normalizeCanvasName(project.name)}`);
+          cover.appendChild(checkbox);
+          if (checkbox.checked) card.classList.add('batch-selected');
+          checkbox.addEventListener('click', (event) => {
+            event.stopPropagation();
+            toggleProjectSelection(project.id);
+          });
+        } else {
+          const menuButton = document.createElement('button');
+          menuButton.className = 'project-card-menu-button';
+          menuButton.type = 'button';
+          menuButton.setAttribute('aria-label', '打开画布项目菜单');
+          menuButton.textContent = '⋯';
+          cover.appendChild(menuButton);
+          menuButton.addEventListener('click', (event) => {
+            event.stopPropagation();
+            showProjectMenu(project.id, menuButton);
+          });
+        }
+
+        const name = document.createElement('div');
+        name.className = 'project-name';
+        name.contentEditable = 'false';
+        name.spellcheck = false;
+        name.textContent = normalizeCanvasName(project.name);
+
+        const time = document.createElement('div');
+        time.className = 'project-time';
+        time.textContent = formatProjectTime(project.updatedAt);
+
+        card.append(cover, name, time);
+        card.addEventListener('click', (event) => {
+          if (event.target === name) return;
+          if (batchMode) {
+            toggleProjectSelection(project.id);
+            return;
+          }
+          openProject(project.id);
+        });
+        card.addEventListener('keydown', (event) => {
+          if (event.key !== 'Enter') return;
+          if (batchMode) {
+            toggleProjectSelection(project.id);
+            return;
+          }
+          openProject(project.id);
+        });
+        name.addEventListener('click', (event) => {
+          event.stopPropagation();
+          if (batchMode) return;
+          name.contentEditable = 'true';
+          name.focus();
+          document.getSelection().selectAllChildren(name);
+        });
+        name.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            name.blur();
+          }
+        });
+        name.addEventListener('blur', () => {
+          if (batchMode) return;
+          const renamed = projectRepository.renameProject(project.id, name.textContent);
+          if (renamed && renamed.id === state.currentProjectId) {
+            state.name = renamed.name;
+            canvasName.textContent = renamed.name;
+          }
+          renderProjects();
+        });
+        return card;
+      }
+
+      function createStartProjectCard() {
+        const createProjectCard = document.createElement('article');
+        createProjectCard.className = 'project-card project-create-card';
+        createProjectCard.tabIndex = 0;
+        createProjectCard.setAttribute('role', 'button');
+        createProjectCard.setAttribute('aria-label', '开始创作');
+        createProjectCard.innerHTML = '<span class="project-create-icon">+</span><strong>开始创作</strong><span>创建新的空白画布</span>';
+        createProjectCard.addEventListener('click', createNewCanvas);
+        createProjectCard.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') createNewCanvas();
+        });
+        return createProjectCard;
+      }
+
+      function updateBatchEditControls() {
+        batchEditButton.hidden = state.isBatchEditingProjects;
+        batchDeleteButton.hidden = !state.isBatchEditingProjects;
+        cancelBatchEditButton.hidden = !state.isBatchEditingProjects;
+        batchDeleteButton.disabled = state.selectedProjectIds.size === 0;
+        batchDeleteButton.textContent = state.selectedProjectIds.size
+          ? `删除选中 (${state.selectedProjectIds.size})`
+          : '删除选中';
+      }
+
+      function toggleProjectSelection(projectId) {
+        if (state.selectedProjectIds.has(projectId)) {
+          state.selectedProjectIds.delete(projectId);
+        } else {
+          state.selectedProjectIds.add(projectId);
+        }
+        renderProjects();
+      }
+
+      function toggleBatchEditMode() {
+        state.isBatchEditingProjects = true;
+        state.selectedProjectIds.clear();
+        renderProjects();
+      }
+
+      function cancelBatchEditMode() {
+        state.isBatchEditingProjects = false;
+        state.selectedProjectIds.clear();
+        renderProjects();
+      }
+
+      async function deleteSelectedProjects() {
+        if (!state.selectedProjectIds.size) {
+          showToast('请选择要删除的项目');
+          return;
+        }
+        const selectedIds = Array.from(state.selectedProjectIds);
+        const confirmed = await showConfirm({
+          title: '批量删除',
+          message: `确定删除选中的 ${selectedIds.length} 个项目吗？此操作不可恢复。`,
+          confirmText: '删除',
+          cancelText: '取消',
+        });
+        if (!confirmed) return;
+        selectedIds.forEach((projectId) => projectRepository.deleteProject(projectId));
+        if (selectedIds.includes(state.currentProjectId)) {
+          state.currentProjectId = null;
+          resetCanvasForNewProject();
+        }
+        state.isBatchEditingProjects = false;
+        state.selectedProjectIds.clear();
+        renderProjects();
+        showToast('已删除选中项目');
+      }
+
+      function showFolderProjects(folderId) {
+        state.activeFolderId = folderId;
+        state.isBatchEditingProjects = false;
+        state.selectedProjectIds.clear();
+        renderProjects();
+      }
+
+      function showAllProjectsRoot() {
+        state.activeFolderId = null;
+        state.isBatchEditingProjects = false;
+        state.selectedProjectIds.clear();
+        renderProjects();
+      }
+
+      async function createFolder() {
+        const name = await showPrompt({
+          title: '新建文件夹',
+          message: '请输入文件夹名称',
+          defaultValue: '新建文件夹',
+          confirmText: '创建',
+        });
+        if (name === null) return;
+        const folder = projectRepository.createFolder(name);
+        state.activeFolderId = folder.id;
+        renderProjects();
+        showToast('已新建文件夹');
+      }
+
+      async function moveProjectToFolder() {
+        const projectId = state.activeProjectMenuId;
+        hideProjectMenu();
+        if (!projectId) return;
+        const folders = projectRepository.listFolders();
+        if (!folders.length) {
+          const folder = projectRepository.createFolder('新建文件夹');
+          projectRepository.moveProjectToFolder(projectId, folder.id);
+          state.activeFolderId = folder.id;
+          renderProjects();
+          showToast('已移动到新建文件夹');
+          return;
+        }
+        let targetFolder = state.activeFolderId ? projectRepository.getFolder(state.activeFolderId) : null;
+        if (!targetFolder) {
+          const folderName = await showPrompt({
+            title: '移动到文件夹',
+            message: '输入目标文件夹名称，已有同名文件夹会直接使用',
+            defaultValue: normalizeCanvasName(folders[0].name),
+            confirmText: '移动',
+          });
+          if (folderName === null) return;
+          targetFolder = folders.find((folder) => normalizeCanvasName(folder.name) === normalizeCanvasName(folderName))
+            || projectRepository.createFolder(folderName);
+        }
+        projectRepository.moveProjectToFolder(projectId, targetFolder.id);
+        state.activeFolderId = targetFolder.id;
+        renderProjects();
+        showToast('已移动到文件夹');
+      }
+
+      function createFolderCardElement(folder) {
+        const folderCard = document.createElement('article');
+        folderCard.className = 'project-card folder-card';
+        folderCard.tabIndex = 0;
+        folderCard.dataset.folderId = folder.id;
+        const projectCount = projectRepository.readProjects().filter((project) => project.folderId === folder.id).length;
+        folderCard.innerHTML = '<div class="project-cover folder-cover">□</div>'
+          + `<div class="project-name">${normalizeCanvasName(folder.name)}</div>`
+          + `<div class="project-time">${projectCount} 个项目文件</div>`;
+        folderCard.addEventListener('click', () => showFolderProjects(folder.id));
+        folderCard.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') showFolderProjects(folder.id);
+        });
+        return folderCard;
+      }
+
+      function renderProjectCards(targetGrid, projects, { includeCreateCard = false, includeFolderCards = false, emptyText = '还没有保存好的画布文件', batchMode = false } = {}) {
+        targetGrid.innerHTML = '';
+        if (includeCreateCard) targetGrid.appendChild(createStartProjectCard());
+        if (includeFolderCards) {
+          projectRepository.listFolders().forEach((folder) => targetGrid.appendChild(createFolderCardElement(folder)));
+        }
+        if (!projects.length && (!includeFolderCards || !projectRepository.listFolders().length)) {
+          const emptyState = document.createElement('div');
+          emptyState.className = 'project-empty';
+          emptyState.textContent = emptyText;
+          targetGrid.appendChild(emptyState);
+          return;
+        }
+        projects.forEach((project) => targetGrid.appendChild(createProjectCardElement(project, { batchMode })));
+      }
+
+      function getFilteredProjects() {
+        const query = projectSearchInput.value.trim().toLowerCase();
+        return projectRepository
+          .listProjects()
+          .filter((project) => normalizeCanvasName(project.name).toLowerCase().includes(query));
+      }
+
+      function renderProjects() {
+        const query = projectSearchInput.value.trim();
+        const allProjects = getFilteredProjects();
+        const visibleAllProjects = state.activeFolderId
+          ? allProjects.filter((project) => project.folderId === state.activeFolderId)
+          : allProjects;
+        const recentProjects = query ? allProjects : allProjects.slice(0, MORE_PROJECTS_LIMIT);
+        renderProjectCards(projectsGrid, recentProjects, {
+          includeCreateCard: true,
+          emptyText: query ? '没有找到匹配的画布' : '还没有保存好的画布文件',
+        });
+        renderProjectCards(allProjectsGrid, visibleAllProjects, {
+          includeCreateCard: false,
+          includeFolderCards: !state.activeFolderId && !query,
+          emptyText: query ? '没有找到匹配的画布' : '还没有项目文件',
+          batchMode: state.isBatchEditingProjects,
+        });
+        backFolderButton.hidden = !state.activeFolderId;
+        updateBatchEditControls();
+      }
+
+      function handleProjectSearch() {
+        renderProjects();
+      }
+
+      function showAllProjectsPage() {
+        state.isBatchEditingProjects = false;
+        state.selectedProjectIds.clear();
+        state.activeFolderId = null;
+        renderProjects();
+        allProjectsPage.classList.add('show');
+        allProjectsPage.setAttribute('aria-hidden', 'false');
+        projectSearchInput.closest('.home-hero').style.display = 'none';
+        document.querySelector('.project-section').style.display = 'none';
+      }
+
+      function hideAllProjectsPage() {
+        state.isBatchEditingProjects = false;
+        state.selectedProjectIds.clear();
+        state.activeFolderId = null;
+        allProjectsPage.classList.remove('show');
+        allProjectsPage.setAttribute('aria-hidden', 'true');
+        projectSearchInput.closest('.home-hero').style.display = '';
+        document.querySelector('.project-section').style.display = '';
+        renderProjects();
+      }
+
+      function resetCanvasForNewProject(name = UNTITLED_CANVAS_NAME) {
+        state.name = normalizeCanvasName(name);
+        state.theme = 'dark';
+        state.x = 0;
+        state.y = 0;
+        state.scale = 1;
+        state.snapToGrid = false;
+        state.history = [];
+        canvasName.textContent = state.name;
+        world.innerHTML = '';
+        setSelected(null);
+        applyTheme();
+        setSnapToGrid(false, false);
+        updateTransform();
+        updateEmptyState();
+      }
+
+      function openProject(projectId) {
+        const project = projectRepository.getProject(projectId);
+        if (!project) {
+          showToast('画布不存在');
+          renderProjects();
+          return;
+        }
+        state.currentProjectId = project.id;
+        applyCanvasSnapshot(project.snapshot || createEmptySnapshot(project.name));
+        state.name = normalizeCanvasName(project.name);
+        canvasName.textContent = state.name;
+        hideProjectMenu();
+        hideHomePage();
+        showToast('已打开画布');
+      }
+
+      async function createNewCanvas() {
+        const name = await showPrompt({
+          title: '新建画布',
+          message: '请输入画布名称',
+          defaultValue: UNTITLED_CANVAS_NAME,
+          confirmText: '创建',
+        });
+        if (name === null) return;
+        const project = projectRepository.createProject(name);
+        state.currentProjectId = project.id;
+        resetCanvasForNewProject(project.name);
+        renderProjects();
+        hideHomePage();
+        showToast('已新建画布');
+      }
+
+      async function renameProjectFromHome() {
+        const project = projectRepository.getProject(state.activeProjectMenuId);
+        hideProjectMenu();
+        if (!project) return;
+        const name = await showPrompt({
+          title: '重命名画布',
+          message: '请输入新的画布名称',
+          defaultValue: normalizeCanvasName(project.name),
+          confirmText: '保存',
+        });
+        if (name === null) return;
+        const renamed = projectRepository.renameProject(project.id, name);
+        if (renamed && renamed.id === state.currentProjectId) {
+          state.name = renamed.name;
+          canvasName.textContent = renamed.name;
+        }
+        renderProjects();
+        showToast('已重命名');
+      }
+
+      function changeProjectCover() {
+        state.pendingCoverProjectId = state.activeProjectMenuId;
+        hideProjectMenu();
+        coverUploadInput.value = '';
+        coverUploadInput.click();
+      }
+
+      function duplicateProjectFromHome() {
+        const copy = projectRepository.duplicateProject(state.activeProjectMenuId);
+        hideProjectMenu();
+        if (!copy) return;
+        renderProjects();
+        showToast('已创建副本');
+      }
+
+      async function deleteProjectFromHome() {
+        const projectId = state.activeProjectMenuId;
+        hideProjectMenu();
+        if (!projectId) return;
+        const ok = await showConfirm({
+          title: '删除画布',
+          message: '确定删除该画布吗？此操作不可恢复。',
+          confirmText: '删除',
+        });
+        if (!ok) return;
+        projectRepository.deleteProject(projectId);
+        if (state.currentProjectId === projectId) {
+          state.currentProjectId = null;
+          resetCanvasForNewProject();
+        }
+        renderProjects();
+        showToast('画布已删除');
+      }
+
+      function applyTheme() {
+        document.body.classList.toggle('dark', state.theme === 'dark');
+        themeButton.innerHTML = state.theme === 'dark' ? icons.sun : icons.moon;
+        themeButton.setAttribute('aria-label', state.theme === 'dark' ? '切换为浅色模式' : '切换为深色模式');
+        themeButton.setAttribute('title', state.theme === 'dark' ? '切换为浅色模式' : '切换为深色模式');
+      }
+
+      function setSnapToGrid(enabled, shouldToast = true) {
+        state.snapToGrid = enabled;
+        toolbarSnapButton.setAttribute('aria-pressed', String(state.snapToGrid));
+        toolbarSnapButton.classList.toggle('active', state.snapToGrid);
+        if (shouldToast) showToast(state.snapToGrid ? '网格吸附已开启' : '网格吸附已关闭');
+      }
+
+      function snapValue(value) {
+        return state.snapToGrid ? Math.round(value / GRID_SIZE) * GRID_SIZE : value;
+      }
+
+      function setItemPosition(element, x, y) {
+        element.style.left = `${snapValue(x)}px`;
+        element.style.top = `${snapValue(y)}px`;
+        updateFloatingDelete();
+      }
+
+      function addSelectionHandles(element) {
+        ['nw', 'ne', 'sw', 'se'].forEach((position) => {
+          const handle = document.createElement('span');
+          handle.className = `selection-handle ${position}`;
+          element.appendChild(handle);
+        });
+      }
+
+      function attachItemEvents(element) {
+        element.addEventListener('pointerdown', (event) => {
+          if (event.button !== 0) return;
+          event.stopPropagation();
+          hideLogoMenu();
+          hideContextMenu();
+          setSelected(element);
+          state.isDraggingItem = true;
+          state.draggedElement = element;
+          state.itemPointerStart = screenToCanvas(event.clientX, event.clientY);
+          state.itemStartX = parseFloat(element.style.left) || 0;
+          state.itemStartY = parseFloat(element.style.top) || 0;
+          pushHistory();
+          element.setPointerCapture(event.pointerId);
+        });
+
+        element.addEventListener('pointermove', (event) => {
+          if (!state.isDraggingItem || state.draggedElement !== element) return;
+          const point = screenToCanvas(event.clientX, event.clientY);
+          const nextX = state.itemStartX + point.x - state.itemPointerStart.x;
+          const nextY = state.itemStartY + point.y - state.itemPointerStart.y;
+          setItemPosition(element, nextX, nextY);
+        });
+
+        element.addEventListener('pointerup', () => {
+          state.isDraggingItem = false;
+          state.draggedElement = null;
+        });
+
+        element.addEventListener('pointercancel', () => {
+          state.isDraggingItem = false;
+          state.draggedElement = null;
+        });
+      }
+
+      function addImage(file, clientX, clientY) {
+        if (!file.type.startsWith('image/')) return;
+        const reader = new FileReader();
+        reader.addEventListener('load', () => {
+          const image = new Image();
+          image.addEventListener('load', () => {
+            const point = screenToCanvas(clientX, clientY);
+            pushHistory();
+            createImageElement({
+              name: file.name,
+              src: reader.result,
+              x: point.x,
+              y: point.y,
+              width: image.naturalWidth,
+              height: image.naturalHeight,
+            });
+          });
+          image.src = reader.result;
+        });
+        reader.readAsDataURL(file);
+      }
+
+      function createImageElement(data) {
+        if (!data.src) return;
+        const image = new Image();
+        image.addEventListener('load', () => {
+          const element = document.createElement('div');
+          element.className = 'item';
+          element.dataset.type = 'image';
+          element.dataset.name = data.name || '图片元素';
+          element.dataset.src = data.src;
+          element.style.left = `${data.x || 0}px`;
+          element.style.top = `${data.y || 0}px`;
+          element.style.width = `${data.width || image.naturalWidth}px`;
+          element.style.height = `${data.height || image.naturalHeight}px`;
+          image.alt = element.dataset.name;
+          image.width = data.width || image.naturalWidth;
+          image.height = data.height || image.naturalHeight;
+          element.appendChild(image);
+          addSelectionHandles(element);
+          attachItemEvents(element);
+          world.appendChild(element);
+          setSelected(element);
+          updateEmptyState();
+        });
+        image.src = data.src;
+      }
+
+      function fitToContent() {
+        const elements = Array.from(world.children);
+        if (!elements.length) {
+          state.x = 0;
+          state.y = 0;
+          state.scale = 1;
+          updateTransform();
+          showToast('没有内容可适应');
+          return;
+        }
+
+        const bounds = elements.reduce(
+          (acc, element) => {
+            const left = parseFloat(element.style.left) || 0;
+            const top = parseFloat(element.style.top) || 0;
+            const width = element.offsetWidth;
+            const height = element.offsetHeight;
+            return {
+              minX: Math.min(acc.minX, left),
+              minY: Math.min(acc.minY, top),
+              maxX: Math.max(acc.maxX, left + width),
+              maxY: Math.max(acc.maxY, top + height),
+            };
+          },
+          { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity },
+        );
+
+        const padding = 96;
+        const viewportWidth = viewport.clientWidth;
+        const viewportHeight = viewport.clientHeight;
+        const contentWidth = Math.max(1, bounds.maxX - bounds.minX);
+        const contentHeight = Math.max(1, bounds.maxY - bounds.minY);
+        const nextScale = Math.min(
+          1,
+          Math.max(0.05, Math.min((viewportWidth - padding * 2) / contentWidth, (viewportHeight - padding * 2) / contentHeight)),
+        );
+
+        state.scale = nextScale;
+        state.x = (viewportWidth - contentWidth * nextScale) / 2 - bounds.minX * nextScale;
+        state.y = (viewportHeight - contentHeight * nextScale) / 2 - bounds.minY * nextScale;
+        updateTransform();
+        showToast('已适应全部内容');
+      }
+
+      function resetViewport() {
+        state.x = 0;
+        state.y = 0;
+        state.scale = 1;
+        updateTransform();
+      }
+
+      async function clearCanvas() {
+        const ok = await showConfirm({
+          title: '清空画布',
+          message: '是否清空画布内容？点击“是”则清空，点击“否”则不清空。',
+          confirmText: '是',
+          cancelText: '否',
+        });
+        if (!ok) return;
+        pushHistory();
+        world.innerHTML = '';
+        setSelected(null);
+        resetViewport();
+        updateEmptyState();
+        showToast('已清空');
+      }
+
+      function confirmCanvasName() {
+        const name = normalizeCanvasName(canvasName.textContent);
+        state.name = name;
+        canvasName.textContent = name;
+        canvasName.setAttribute('contenteditable', 'false');
+        if (state.currentProjectId) {
+          projectRepository.renameProject(state.currentProjectId, name);
+          renderProjects();
+        }
+      }
+
+      function editCanvasName() {
+        canvasName.setAttribute('contenteditable', 'true');
+        canvasName.focus();
+        const range = document.createRange();
+        range.selectNodeContents(canvasName);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+      }
+
+      function serializeElements() {
+        return Array.from(world.children).map((element) => ({
+          type: element.dataset.type || 'image',
+          name: element.dataset.name || '图片元素',
+          src: element.dataset.src || element.querySelector('img')?.src || '',
+          x: parseFloat(element.style.left) || 0,
+          y: parseFloat(element.style.top) || 0,
+          width: element.offsetWidth,
+          height: element.offsetHeight,
+        }));
+      }
+
+      function captureCanvasSnapshot() {
+        return {
+          name: state.name,
+          theme: state.theme,
+          viewport: { x: state.x, y: state.y, scale: state.scale },
+          snapToGrid: state.snapToGrid,
+          elements: serializeElements(),
+        };
+      }
+
+      function pushHistory() {
+        if (state.isRestoringHistory) return;
+        state.history.push(captureCanvasSnapshot());
+        if (state.history.length > MAX_HISTORY_STEPS) {
+          state.history.shift();
+        }
+      }
+
+      function applyCanvasSnapshot(snapshot) {
+        state.isRestoringHistory = true;
+        state.name = snapshot.name || '未命名画布';
+        state.theme = snapshot.theme === 'light' ? 'light' : 'dark';
+        state.x = Number(snapshot.viewport?.x || 0);
+        state.y = Number(snapshot.viewport?.y || 0);
+        state.scale = Number(snapshot.viewport?.scale || 1);
+        state.snapToGrid = Boolean(snapshot.snapToGrid);
+        canvasName.textContent = state.name;
+        setSnapToGrid(state.snapToGrid, false);
+        world.innerHTML = '';
+        state.selectedElement = null;
+        (snapshot.elements || []).forEach(createImageElement);
+        applyTheme();
+        updateTransform();
+        updateEmptyState();
+        setSelected(null);
+        window.setTimeout(() => {
+          state.isRestoringHistory = false;
+          setSelected(null);
+        }, 0);
+      }
+
+      function undoLastStep() {
+        const snapshot = state.history.pop();
+        if (!snapshot) {
+          showToast('没有可撤回的步骤');
+          return;
+        }
+        applyCanvasSnapshot(snapshot);
+        showToast('已撤回上一步');
+      }
+
+      function restoreElements(elements) {
+        world.innerHTML = '';
+        state.selectedElement = null;
+        elements.forEach(createImageElement);
+        updateEmptyState();
+      }
+
+      // 保存工作流：保存画布名称、主题、视口和所有元素到 localStorage。
+      function saveWorkflow() {
+        confirmCanvasName();
+        const payload = {
+          version: 1,
+          name: state.name,
+          theme: state.theme,
+          viewport: { x: state.x, y: state.y, scale: state.scale },
+          snapToGrid: state.snapToGrid,
+          elements: serializeElements(),
+          savedAt: new Date().toISOString(),
+        };
+        if (!state.currentProjectId) {
+          const project = projectRepository.createProject(state.name);
+          state.currentProjectId = project.id;
+        }
+        projectRepository.saveProject(state.currentProjectId, payload);
+        showToast('已保存');
+        renderProjects();
+      }
+
+      function handleSaveShortcut(event) {
+        const isSaveShortcut = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's';
+        if (!isSaveShortcut) return false;
+        event.preventDefault();
+        saveWorkflow();
+        return true;
+      }
+
+      function handleUndoShortcut(event) {
+        const isUndoShortcut = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z';
+        if (!isUndoShortcut) return false;
+        event.preventDefault();
+        undoLastStep();
+        return true;
+      }
+
+      async function saveCanvasFromMenu() {
+        const ok = await showConfirm({
+          title: '保存画布',
+          message: '是否保存该画布？点击“是”则保存，点击“否”则继续在该画布操作。',
+          confirmText: '是',
+          cancelText: '否',
+        });
+        if (!ok) return;
+        saveWorkflow();
+      }
+
+      function showHomePage() {
+        renderProjects();
+        homeScreen.classList.add('show');
+        homeScreen.setAttribute('aria-hidden', 'false');
+        setSelected(null);
+        hideContextMenu();
+        hideLogoMenu();
+        hideProjectMenu();
+      }
+
+      function hideHomePage() {
+        homeScreen.classList.remove('show');
+        homeScreen.setAttribute('aria-hidden', 'true');
+      }
+
+      async function goHomeWithSave() {
+        const ok = await showConfirm({
+          title: '回到主页面',
+          message: '是否退到主页面？点击“是”将自动保存当前画布内容并退到主页面，点击“否”则继续在该画布操作。',
+          confirmText: '是',
+          cancelText: '否',
+        });
+        if (!ok) return;
+        saveWorkflow();
+        showHomePage();
+      }
+
+      // 恢复工作流：页面加载时自动读取上次保存的画布状态。
+      function restoreWorkflow() {
+        projectRepository.migrateLegacyWorkflow();
+        applyTheme();
+        renderProjects();
+        showHomePage();
+      }
+
+      async function arrangeCanvas() {
+        const elements = Array.from(world.children);
+        if (!elements.length) {
+          showToast('当前没有可整理的节点');
+          return;
+        }
+        pushHistory();
+        const previous = elements.map((element) => ({
+          element,
+          x: parseFloat(element.style.left) || 0,
+          y: parseFloat(element.style.top) || 0,
+        }));
+        const gap = 48;
+        const columns = Math.max(1, Math.ceil(Math.sqrt(elements.length)));
+        let cursorX = 0;
+        let cursorY = 0;
+        let rowHeight = 0;
+
+        elements.forEach((element, index) => {
+          if (index > 0 && index % columns === 0) {
+            cursorX = 0;
+            cursorY += rowHeight + gap;
+            rowHeight = 0;
+          }
+          setItemPosition(element, cursorX, cursorY);
+          cursorX += element.offsetWidth + gap;
+          rowHeight = Math.max(rowHeight, element.offsetHeight);
+        });
+
+        fitToContent();
+        const keep = await showConfirm({
+          title: '整理画布',
+          message: '是否保留整理后的画布？取消将还原。',
+          confirmText: '保留',
+        });
+        if (keep) {
+          showToast('已保留整理结果');
+          return;
+        }
+        previous.forEach(({ element, x, y }) => setItemPosition(element, x, y));
+        fitToContent();
+        showToast('已还原');
+      }
+
+      async function cleanCanvasWithRestore() {
+        const previousElements = serializeElements();
+        const previousViewport = { x: state.x, y: state.y, scale: state.scale };
+        if (!previousElements.length) {
+          showToast('当前没有可清理的节点');
+          return;
+        }
+        pushHistory();
+        world.innerHTML = '';
+        setSelected(null);
+        resetViewport();
+        const keep = await showConfirm({
+          title: '画布清理',
+          message: '是否保留清理后的画布？取消将还原。',
+          confirmText: '保留',
+        });
+        if (keep) {
+          showToast('已保留清理结果');
+          return;
+        }
+        state.x = previousViewport.x;
+        state.y = previousViewport.y;
+        state.scale = previousViewport.scale;
+        updateTransform();
+        restoreElements(previousElements);
+        showToast('已还原');
+      }
+
+      async function deleteProject() {
+        const ok = await showConfirm({
+          title: '删除项目',
+          message: '确定要删除项目吗？此操作不可恢复。',
+          confirmText: '删除',
+        });
+        if (!ok) return;
+        if (state.currentProjectId) projectRepository.deleteProject(state.currentProjectId);
+        state.currentProjectId = null;
+        resetCanvasForNewProject();
+        renderProjects();
+        showToast('项目已删除');
+      }
+
+      async function deleteCanvasFromMenu() {
+        const ok = await showConfirm({
+          title: '删除画布',
+          message: '是否删除该画布？点击“是”则删除该画布并退到主页面，点击“否”则继续在该画布操作。',
+          confirmText: '是',
+          cancelText: '否',
+        });
+        if (!ok) return;
+        if (state.currentProjectId) projectRepository.deleteProject(state.currentProjectId);
+        state.currentProjectId = null;
+        resetCanvasForNewProject();
+        renderProjects();
+        showHomePage();
+        showToast('画布已删除');
+      }
+
+      function hideContextMenu() {
+        contextMenu.classList.remove('show');
+      }
+
+      function hideLogoMenu() {
+        logoMenu.classList.remove('open');
+        logoButton.setAttribute('aria-expanded', 'false');
+      }
+
+      function toggleLogoMenu() {
+        const rect = logoButton.getBoundingClientRect();
+        logoMenu.style.left = `${rect.left}px`;
+        logoMenu.style.top = `${rect.bottom + 8}px`;
+        const open = !logoMenu.classList.contains('open');
+        logoMenu.classList.toggle('open', open);
+        logoButton.setAttribute('aria-expanded', String(open));
+      }
+
+      viewport.addEventListener('pointerdown', (event) => {
+        hideLogoMenu();
+        hideContextMenu();
+        if (event.button === 1 || (event.buttons & 4)) {
+          event.preventDefault();
+          const now = Date.now();
+          if (now - state.lastMiddleClickTime < 320) {
+            state.lastMiddleClickTime = 0;
+            fitToContent();
+            return;
+          }
+          state.lastMiddleClickTime = now;
+          state.isPanning = true;
+          state.panStartX = event.clientX;
+          state.panStartY = event.clientY;
+          state.startX = state.x;
+          state.startY = state.y;
+          viewport.classList.add('panning');
+          viewport.setPointerCapture(event.pointerId);
+          return;
+        }
+        if (event.button === 0 && event.target === viewport) {
+          setSelected(null);
+        }
+      });
+
+      viewport.addEventListener('pointermove', (event) => {
+        if (!state.isPanning) return;
+        state.x = state.startX + event.clientX - state.panStartX;
+        state.y = state.startY + event.clientY - state.panStartY;
+        updateTransform();
+      });
+
+      viewport.addEventListener('pointerup', () => {
+        state.isPanning = false;
+        viewport.classList.remove('panning');
+      });
+
+      viewport.addEventListener('pointercancel', () => {
+        state.isPanning = false;
+        viewport.classList.remove('panning');
+      });
+
+      viewport.addEventListener('auxclick', (event) => {
+        if (event.button === 1) event.preventDefault();
+      });
+
+      viewport.addEventListener('dblclick', (event) => {
+        if (event.button === 1 || event.buttons === 4) {
+          event.preventDefault();
+          fitToContent();
+        }
+      });
+
+      viewport.addEventListener(
+        'wheel',
+        (event) => {
+          event.preventDefault();
+          hideContextMenu();
+          const factor = Math.exp(-event.deltaY * 0.0012);
+          zoomAtScreenPoint(event.clientX, event.clientY, state.scale * factor);
+        },
+        { passive: false },
+      );
+
+      viewport.addEventListener('dragenter', (event) => {
+        event.preventDefault();
+        state.dragDepth += 1;
+        viewport.classList.add('dragging-file');
+      });
+
+      viewport.addEventListener('dragover', (event) => {
+        event.preventDefault();
+        if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+      });
+
+      viewport.addEventListener('dragleave', (event) => {
+        event.preventDefault();
+        state.dragDepth = Math.max(0, state.dragDepth - 1);
+        if (!state.dragDepth) viewport.classList.remove('dragging-file');
+      });
+
+      viewport.addEventListener('drop', (event) => {
+        event.preventDefault();
+        state.dragDepth = 0;
+        viewport.classList.remove('dragging-file');
+        const files = Array.from(event.dataTransfer ? event.dataTransfer.files : []);
+        files.filter((file) => file.type.startsWith('image/')).forEach((file, index) => {
+          addImage(file, event.clientX + index * 28, event.clientY + index * 28);
+        });
+        if (!files.length) showToast('没有检测到图片文件');
+      });
+
+      viewport.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        hideLogoMenu();
+        contextMenu.style.left = `${event.clientX}px`;
+        contextMenu.style.top = `${event.clientY}px`;
+        contextMenu.classList.add('show');
+      });
+
+      document.addEventListener('keydown', (event) => {
+        if (handleSaveShortcut(event)) return;
+        if (handleUndoShortcut(event)) return;
+        if (event.key === 'Delete' && canvasName.getAttribute('contenteditable') !== 'true') {
+          deleteSelected();
+        }
+        if (event.key === 'Escape') {
+          setSelected(null);
+          hideContextMenu();
+          hideLogoMenu();
+          confirmCanvasName();
+          dialogBackdrop.classList.remove('show');
+        }
+      });
+
+      document.addEventListener('pointerdown', (event) => {
+        if (!contextMenu.contains(event.target)) hideContextMenu();
+        if (projectMenu && !projectMenu.contains(event.target) && !event.target.closest('.project-card-menu-button')) hideProjectMenu();
+        if (logoButton.contains(event.target) || logoMenu.contains(event.target)) return;
+        if (!logoMenu.contains(event.target) && !logoButton.contains(event.target)) hideLogoMenu();
+      });
+
+      window.addEventListener('resize', updateFloatingDelete);
+
+      logoButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        toggleLogoMenu();
+      });
+      homeButton.addEventListener('click', () => {
+        hideLogoMenu();
+        goHomeWithSave();
+      });
+      projectSaveButton.addEventListener('click', () => {
+        hideLogoMenu();
+        saveCanvasFromMenu();
+      });
+      projectDeleteButton.addEventListener('click', () => {
+        hideLogoMenu();
+        deleteCanvasFromMenu();
+      });
+      backToCanvasButton.addEventListener('click', hideHomePage);
+      contactSupportButton.addEventListener('click', () => showToast('联系客服功能后续接入'));
+      loginButton.addEventListener('click', () => showToast('登录功能后续开发'));
+      projectSearchInput.addEventListener('input', handleProjectSearch);
+      moreProjectsButton.addEventListener('click', showAllProjectsPage);
+      allProjectsGrid.addEventListener('click', (event) => {
+        const folderCard = event.target.closest('.folder-card');
+        if (folderCard?.dataset.folderId) showFolderProjects(folderCard.dataset.folderId);
+      });
+      createFolderButton.addEventListener('click', createFolder);
+      backFolderButton.addEventListener('click', showAllProjectsRoot);
+      batchEditButton.addEventListener('click', toggleBatchEditMode);
+      batchDeleteButton.addEventListener('click', deleteSelectedProjects);
+      cancelBatchEditButton.addEventListener('click', cancelBatchEditMode);
+      backToRecentProjectsButton.addEventListener('click', hideAllProjectsPage);
+      projectMenuOpen.addEventListener('click', () => {
+        const projectId = state.activeProjectMenuId;
+        hideProjectMenu();
+        if (projectId) openProject(projectId);
+      });
+      projectMenuRename.addEventListener('click', renameProjectFromHome);
+      projectMenuCover.addEventListener('click', changeProjectCover);
+      projectMenuDuplicate.addEventListener('click', duplicateProjectFromHome);
+      projectMenuMove.addEventListener('click', moveProjectToFolder);
+      projectMenuDelete.addEventListener('click', deleteProjectFromHome);
+      coverUploadInput.addEventListener('change', () => {
+        const file = coverUploadInput.files?.[0];
+        const projectId = state.pendingCoverProjectId;
+        if (!file || !projectId) return;
+        if (!file.type.startsWith('image/')) {
+          showToast('请选择图片文件');
+          return;
+        }
+        const reader = new FileReader();
+        reader.addEventListener('load', () => {
+          projectRepository.updateCover(projectId, reader.result);
+          state.pendingCoverProjectId = null;
+          renderProjects();
+          showToast('封面已更新');
+        });
+        reader.readAsDataURL(file);
+      });
+      canvasName.addEventListener('click', editCanvasName);
+      canvasName.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          canvasName.blur();
+        }
+      });
+      canvasName.addEventListener('blur', confirmCanvasName);
+      themeButton.addEventListener('click', () => {
+        state.theme = state.theme === 'dark' ? 'light' : 'dark';
+        applyTheme();
+      });
+      saveButton.addEventListener('click', saveWorkflow);
+      clearButton.addEventListener('click', clearCanvas);
+      deleteButton.addEventListener('click', undoLastStep);
+      floatingDeleteButton.addEventListener('click', deleteSelected);
+      zoomRange.addEventListener('input', (event) => setZoomFromSlider(event.target.value));
+      zoomInButton.addEventListener('click', centerZoomIn);
+      zoomOutButton.addEventListener('click', centerZoomOut);
+      zoomFitButton.addEventListener('click', fitToContent);
+      toolbarArrangeButton.addEventListener('click', arrangeCanvas);
+      toolbarSnapButton.addEventListener('click', () => setSnapToGrid(!state.snapToGrid));
+      addNodeButton.addEventListener('click', () => showToast('添加节点功能待开发'));
+      assetLibraryButton.addEventListener('click', () => showToast('资产库功能待开发'));
+      historyButton.addEventListener('click', () => showToast('历史记录功能待开发'));
+      caseGuideButton.addEventListener('click', () => showToast('案件指南功能待开发'));
+      menuDelete.addEventListener('click', () => {
+        deleteSelected();
+        hideContextMenu();
+      });
+      menuFit.addEventListener('click', () => {
+        fitToContent();
+        hideContextMenu();
+      });
+
+      setIconButtons();
+      restoreWorkflow();
+      updateTransform();
+      updateEmptyState();
+    </script>
+  </body>
+</html>
